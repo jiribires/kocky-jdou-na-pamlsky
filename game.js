@@ -49,7 +49,7 @@ function tone(type, f0, f1, dur, vol, at = 0, lowpass = 0) {
   o.start(t)
   o.stop(t + dur + 0.05)
 }
-const meow = (at = 0) => { tone('sawtooth', 700, 1100, 0.2, 0.08, at, 1800); tone('sawtooth', 1100, 520, 0.35, 0.08, at + 0.18, 1800) }
+const meow = (at = 0, p = 1) => { tone('sawtooth', 700 * p, 1100 * p, 0.2, 0.08, at, 1800); tone('sawtooth', 1100 * p, 520 * p, 0.35, 0.08, at + 0.18, 1800) }
 const SFX = {
   jump: () => tone('square', 330, 660, 0.12, 0.05, 0, 2000),
   milk: () => { tone('sine', 880, 880, 0.12, 0.2); tone('sine', 1320, 1320, 0.25, 0.2, 0.1) },
@@ -103,7 +103,7 @@ function handle(e) {
   } else if (e === 'milk') { SFX.milk(); fx.pops.push({ x: s.L.x, y: s.L.y - 80, t: 0 }) }
   else if (e === 'part') fx.banner = 2.5
   else if (e === 'over') setTimeout(() => s && show('over'), 400)
-  else if (e === 'win') { SFX.win(); setTimeout(() => s && show('won'), 1000) }
+  else if (e === 'win') fx.end = { t: 0, from: catPositions(s).map(c => ({ x: c.x, y: c.y })), meows: 0, drove: false }
 }
 
 // --- herní smyčka: fyzika v pevném kroku 1/120 s ---
@@ -118,6 +118,7 @@ function frame(now) {
     s.events.splice(0).forEach(handle)
     fx.flash = Math.max(0, fx.flash - dt)
     fx.banner = Math.max(0, fx.banner - dt)
+    if (fx.end) updateEnd(dt)
     for (const p of fx.pops) p.t += dt
     fx.pops = fx.pops.filter(p => p.t < 1.2)
     draw()
@@ -183,6 +184,36 @@ function drawCat(i, c, alpha) {
   ctx.restore()
 }
 
+// --- závěr: kočky jedna po druhé skočí do dodávky, pak dodávka odjede ---
+const END_HOP = 0.35, END_DRIVE = 2.1, END_DONE = 4.2
+const endArrive = i => 0.5 + 0.35 * i                        // kdy je kočka i u dveří
+const arc = (a, b, k, lift) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k - Math.sin(Math.PI * k) * lift })
+
+function updateEnd(dt) {
+  const e = fx.end
+  e.t += dt
+  while (e.meows < 4 && e.t >= endArrive(e.meows)) meow(0, 1 + 0.12 * e.meows++)
+  if (!e.drove && e.t >= END_DRIVE) { e.drove = true; SFX.win() }
+  if (e.t >= END_DONE && $('won').hidden) show('won')
+}
+
+function vanShift() {
+  const t = fx.end.t
+  const bump = [0, 1, 2, 3].some(i => t - endArrive(i) - END_HOP > 0 && t - endArrive(i) - END_HOP < 0.15)
+  return [t > END_DRIVE ? 350 * (t - END_DRIVE) ** 2 : 0, bump ? 3 : 0]
+}
+
+function drawEndCats(van) {
+  const e = fx.end, step = { x: van.x - 45, y: van.y + van.h * 0.9 }, door = { x: van.x + van.w * 0.35, y: van.y + van.h * 0.75 }
+  for (let i = 3; i >= 0; i--) {
+    const ta = endArrive(i), hop = (e.t - ta) / END_HOP
+    if (hop >= 1) continue                                      // už je uvnitř
+    const [a, b, k, lift] = hop < 0 ? [e.from[i], step, e.t / ta, 60] : [step, door, hop, 45]
+    const p = arc(a, b, k, lift), q = arc(a, b, Math.min(1, k + 0.03), lift)
+    drawCat(i, { x: p.x, y: p.y, g: false, r: Math.max(-0.45, Math.min(0.45, (q.y - p.y) * 0.03)), d: 0 }, 1)
+  }
+}
+
 function drawRoad(a, b) {
   ctx.fillStyle = '#d9d4c7'; ctx.fillRect(a, GROUND_Y, b - a, 22)                          // chodník
   ctx.fillStyle = '#9a958a'; ctx.fillRect(a, GROUND_Y + 20, b - a, 5)                       // obrubník
@@ -231,10 +262,12 @@ function draw() {
     const since = s.t - fx.bite, hop = i === fx.biteDog && since < 1 ? Math.abs(Math.sin(since * 10)) * 30 : 0
     sprite('dog', x - dw / 2, DOG_BASE - dh - hop, dw, dh, Math.cos(s.t * g.w + g.ph) < 0)
   })
+  if (fx.end) drawEndCats(level.plats[level.van])
   for (const p of level.plats) {
     if (p.kind !== 'car' && p.kind !== 'van') continue
-    const x = platX(s, p)
-    if (vis(x, x + p.w)) sprite(p.sprite, x, p.y, p.w, p.h, p.flip)
+    const [dx, dy] = p.kind === 'van' && fx.end ? vanShift() : [0, 0]
+    const x = platX(s, p) + dx
+    if (vis(x, x + p.w)) sprite(p.sprite, x, p.y + dy, p.w, p.h, p.flip)
   }
 
   const bw = 72, bh = bw * aspect('bird_milk')
@@ -245,7 +278,7 @@ function draw() {
   }
 
   const cats = catPositions(s), blink = s.mode === 'ready' && Math.sin(s.t * 30) > 0
-  for (let i = 3; i >= 0; i--) drawCat(i, cats[i], blink ? 0.4 : 1)
+  if (!fx.end) for (let i = 3; i >= 0; i--) drawCat(i, cats[i], blink ? 0.4 : 1)
   for (const p of fx.pops) {
     ctx.globalAlpha = Math.min(1, 1.2 - p.t)
     text('+1', p.x, p.y - p.t * 60, 40, '#ff6fa5')
