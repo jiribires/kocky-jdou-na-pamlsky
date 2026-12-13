@@ -223,7 +223,7 @@ const ROAD_Y = GROUND_Y + 25, ROAD_H = VIEW_H - ROAD_Y
 const TILES = ['road', 'road_zebra', 'road', 'road']
 const tileW = n => ROAD_H * SPR[n].w / SPR[n].h
 const CYCLE = TILES.reduce((w, n) => w + tileW(n), 0)
-const PROPS = ['lamp', 'sign', 'lamp', 'bus_stop'], PROP_H = { lamp: 150, sign: 130, semafor: 170, bus_stop: 110 }
+const PROPS = ['lamp', 'sign', 'lamp', 'bus_stop'], PROP_H = { lamp: 150, sign: 130, semafor: 110, bus_stop: 110 }
 
 function drawRoad(a, b) {
   for (let c = Math.floor(a / CYCLE); c * CYCLE < b; c++) {

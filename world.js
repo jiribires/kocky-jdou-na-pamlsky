@@ -106,6 +106,7 @@ export function buildLevel(di, S) {
       let roofY = prev ? clamp(prev.y + R(-110, 110), ...P.roof) : 330
       if (sprite === 'tree') roofY = Math.max(roofY, 380)
       let p = solid(sprite, roofY, k === 0 ? P.stretch[1] * 1.3 : R(...P.stretch), rnd() < 0.5)
+      if (k === 0) p.w = Math.max(p.w, START_W(d.speed))   // na startu části stojí všechny 4 kočky za sebou
       if (!prev) { plats.push(p); prev = p; parts.push({ name: P.name, x: 0, plat: 0 }); continue }
 
       const from = edge(prev, true), right = prev.x + prev.w
@@ -168,12 +169,20 @@ export function newState(level, di) {
   return s
 }
 
+// vedoucí kočka stojí tak, aby se za ni na střechu vešly ostatní (na úzké se namačkají) a před ní zbyl rozběh
+const BACK = 3 * CAT_SPACING + 35, RUNWAY = 0.45   // s
+const START_W = speed => BACK + RUNWAY * speed
+
 function placeAt(level, s, i) {
   const p = level.plats[i], L = s.L
-  L.x = p.x + p.w * 0.2
+  L.x = p.x + Math.max(p.w * 0.2, Math.min(BACK, p.w - RUNWAY * DIFFS[s.di].speed))
   L.y = topAt(level, s, i, L.x) ?? p.y
   Object.assign(L, { vy: 0, grounded: true, on: i, coyote: 0, buffer: 0, held: false, rot: 0 })
-  s.hist = [{ x: L.x, y: L.y, r: 0, g: true, d: s.dist }]
+  const x0 = Math.min(L.x, Math.max(p.x + 35, L.x - 3 * CAT_SPACING))
+  s.hist = [3, 2, 1, 0].map(k => {
+    const x = L.x - (L.x - x0) * k / 3
+    return { x, y: topAt(level, s, i, x) ?? L.y, r: 0, g: true, d: s.dist - k * CAT_SPACING }
+  })
   level.cars.forEach((c, k) => { if (c.tieX > L.x) s.carFree[k] = false })
   updateCars(level, s, 0)
   level.birds.forEach((b, k) => { if (!s.birds[k].caught && b.trigger > L.x) s.birds[k].mode = 0 })
