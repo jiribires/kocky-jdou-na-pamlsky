@@ -226,25 +226,27 @@ const CYCLE = TILES.reduce((w, n) => w + tileW(n), 0)
 const PROPS = ['lamp', 'sign', 'lamp', 'bus_stop'], PROP_H = { lamp: 150, sign: 130, semafor: 170, bus_stop: 110 }
 
 function drawRoad(a, b) {
-  ctx.fillStyle = '#d9d4c7'; ctx.fillRect(a, GROUND_Y, b - a, 22)                          // chodník
-  ctx.fillStyle = '#9a958a'; ctx.fillRect(a, GROUND_Y + 20, b - a, 5)                       // obrubník
-  const prop = (n, x) => {
-    const h = PROP_H[n], w = h / aspect(n)
-    if (x + w > a && x < b) sprite(n, x, GROUND_Y + 16 - h, w, h)
-  }
   for (let c = Math.floor(a / CYCLE); c * CYCLE < b; c++) {
     let x = c * CYCLE
     for (const n of TILES) {
       const w = tileW(n)
       if (x + w > a && x < b) sprite(n, x, ROAD_Y, w + 1, ROAD_H)   // +1 px, ať mezi dílky není spára
-      if (n === 'road_zebra') prop('semafor', x - 45)
       x += w
     }
+  }
+  // chodník (dokreslený v synově stylu): horní čára dílku leží na GROUND_Y, hrana obrubníku o 20 níž
+  const sh = 27, sw = sh / aspect('sidewalk')
+  for (let x = Math.floor(a / sw) * sw; x < b; x += sw) sprite('sidewalk', x, GROUND_Y - 1.25, sw + 1, sh)
+  const prop = (n, x) => {
+    const h = PROP_H[n], w = h / aspect(n)
+    if (x + w > a && x < b) sprite(n, x, GROUND_Y + 16 - h, w, h)
+  }
+  for (let c = Math.floor(a / CYCLE) - 1; c * CYCLE < b; c++) {
     const k = ((c % 2) + 2) % 2 * 2
     prop(PROPS[k], c * CYCLE + 250)
+    prop('semafor', c * CYCLE + tileW('road') - 45)                 // u přechodu
     prop(PROPS[k + 1], c * CYCLE + 1300)
   }
-  ctx.fillStyle = '#3d3a35'; ctx.fillRect(a, GROUND_Y - 1.5, b - a, 3)
 }
 
 function drawLine(p) {

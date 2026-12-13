@@ -9,7 +9,7 @@ Souřadnice v BOXES jsou v náhledu zmenšeném na šířku 2000 px.
 import json, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
 OUT = Path(__file__).resolve().parent.parent / 'assets'
@@ -46,8 +46,11 @@ STREET = {
     'lamp':       ((688, 390, 772, 706), 300, {}),
     'semafor':    ((962, 420, 1066, 866), 360, dict(erase=[(1060, 470, 1100, 540)])),
     'dog2':       ((1398, 270, 1852, 538), 520, dict(erase=[(1480, 255, 1515, 287)])),
-    'road':       ((430, 1112, 1900, 1320), 1400, dict(rect=0.75)),
-    'road_zebra': ((45, 1112, 430, 1320), 367, dict(rect=0.75)),
+    'road':       ((430, 1112, 1900, 1320), 1400, dict(rect=0.75, white=[[(1014, 1223), (1109, 1221), (1109, 1237), (1014, 1237)]])),
+    'road_zebra': ((45, 1112, 430, 1320), 367, dict(rect=0.75, white=[[(264, 1112), (395, 1112), (395, 1125), (264, 1127)],
+                                                                    [(265, 1201), (390, 1198), (388, 1217), (265, 1218)],
+                                                                    [(259, 1252), (388, 1244), (386, 1259), (257, 1263)],
+                                                                    [(253, 1292), (384, 1290), (380, 1318), (248, 1316)]])),
 }
 # třetí list (IMG_8127): předměstí
 SUBURB = {
@@ -67,6 +70,7 @@ LEG_BOXES = {'front': (0.84, 0.40, 1.0, 0.68), 'back': (0.25, 0.78, 0.42, 1.0)}
 CAT_LEVEL_DEG = 20   # o kolik se tělo při běhu srovná (na kresbě je kočka nakloněná ve skoku)
 CAT_COLORS = {'grey': (0.62, 0.63, 0.66), 'brown': (0.55, 0.36, 0.22), 'ginger': (0.98, 0.62, 0.28), 'white': (0.98, 0.97, 0.94)}
 HOUSE_HUES = {'yellow': 0.12, 'blue': 0.58}   # přebarvené varianty červeného domu
+CAR_HUES = {'red': (0.0, 2.0), 'yellow': (0.13, 2.7), 'blue': (0.65, 1.5)}   # zelené auto: odstín, zesvětlení
 
 
 def load(path):
@@ -111,7 +115,20 @@ def cut(img, coefs, box, opt):
     crop = img[y0:y1, x0:x1] / paper_at(coefs, x0, y0, x1, y1, H, W)
     crop = np.clip((crop - 0.10) / 0.85, 0, 1)          # papír -> čistě bílá, barvy sytější
     if opt.get('rect'):
-        return np.dstack([crop * opt['rect'], np.ones(crop.shape[:2], np.float32)])
+        # fixu ztmavit; čáry a přechod jsou obtažené tužkou (tmavší než okolí): uzavřené plochy kromě největší
+        # (= silnice) nechat bílé. Kde má obrys díry, je plocha zadaná ručně čtyřúhelníkem `white`.
+        lum = crop.mean(2)
+        pencil = lum < ndi.uniform_filter(lum, 41) - 0.12
+        closed = ndi.binary_closing(pencil, iterations=10)
+        lab, n = ndi.label(~closed)
+        sizes = ndi.sum(~closed, lab, range(1, n + 1))
+        white = np.isin(lab, 1 + np.nonzero((sizes > 3000) & (sizes < sizes.max()))[0])
+        for quad in opt.get('white', []):
+            m = Image.new('1', (crop.shape[1], crop.shape[0]))
+            ImageDraw.Draw(m).polygon([(qx * s - x0, qy * s - y0) for qx, qy in quad], fill=1)
+            white |= np.asarray(m, bool)
+        white = ndi.binary_dilation(white, iterations=10) & ~pencil      # až k tužkové čáře
+        return np.dstack([np.where(white[..., None], 1.0, crop * opt['rect']), np.ones(crop.shape[:2], np.float32)])
     lum, sat = crop.mean(2), np.ptp(crop, 2)
     ink = ((lum < 0.40) | (sat > 0.14)) if opt.get('no_pencil') else ((lum < 0.80) | (sat > 0.14))
     yy, xx = np.mgrid[0:crop.shape[0], 0:crop.shape[1]]
@@ -254,11 +271,13 @@ def recolor_cat(rgba, color):
     return np.dstack([rgb, a])
 
 
-def shift_hue(rgba, hue):
+def shift_hue(rgba, hue, src=lambda h: (h < 0.08) | (h > 0.9), gain=1.0, min_sat=0.35):
+    """Přebarví sytou barvu s odstínem `src` (výchozí červená) na `hue`; gain zesvětlí (tmavá fixa -> světlá barva)."""
     rgb, a = rgba[..., :3], rgba[..., 3]
     hsv = np.asarray(Image.fromarray((rgb * 255).astype(np.uint8)).convert('HSV'), dtype=np.float32) / 255
-    red = (hsv[..., 1] > 0.35) & ((hsv[..., 0] < 0.08) | (hsv[..., 0] > 0.9))
+    red = (hsv[..., 1] > min_sat) & src(hsv[..., 0])
     hsv[..., 0][red] = hue
+    hsv[..., 2][red] = np.minimum(1, hsv[..., 2][red] * gain)
     out = np.asarray(Image.fromarray((hsv * 255).astype(np.uint8), 'HSV').convert('RGB'), dtype=np.float32) / 255
     return np.dstack([out, a])
 
@@ -284,11 +303,49 @@ def save(rgba, name, size, scale=None, top_from=None):
     return im
 
 
+def draw_sidewalk(W=1600, H=108, seed=7):
+    """Chodník syn nenakreslil: dílek „fixou a perem“ v jeho stylu (šrafy přes sebe, roztřesené čáry), dá se řadit za sebe."""
+    rng = np.random.default_rng(seed)
+    img = np.ones((H, W, 3), np.float32)
+
+    def paint(pts, width, color, alpha):
+        layer = Image.new('L', (W, H))
+        d = ImageDraw.Draw(layer)
+        for dx in (-W, 0, W):                                    # přes kraj dílku, ať navazuje
+            d.line([(x + dx, y) for x, y in pts], fill=255, width=width, joint='curve')
+        a = np.asarray(layer, np.float32)[..., None] / 255 * alpha
+        img[:] = img * (1 - a * (1 - np.array(color, np.float32)))   # fixa se při překrytí sytí
+
+    def fill(xa, xb, ya, yb, color):                # vybarví plochu tahy tam a zpět, jako dítě fixou
+        pts, y, r = [], ya, 0
+        while y <= yb:
+            a, b = (xa, xb) if r % 2 == 0 else (xb, xa)
+            pts += [(a + rng.normal(0, 4), y + rng.normal(0, 1.5)), (b + rng.normal(0, 4), y + 2 + rng.normal(0, 1.5))]
+            y, r = y + 10 + rng.normal(0, 1.5), r + 1
+        paint(pts, 10, color, 0.6)
+
+    def pen(x0, y0, x1, y1):
+        t = np.linspace(0, 1, max(3, int(abs(x1 - x0) / 40) + 2))
+        paint([(x0 + (x1 - x0) * u + rng.normal(0, 1), y0 + (y1 - y0) * u + rng.normal(0, 1.2)) for u in t], 7, (0.15, 0.15, 0.15), 1)
+
+    joints = np.arange(100, W, 200) + rng.uniform(-15, 15, W // 200)       # spáry mezi dlaždicemi
+    for xa, xb in zip(joints, np.r_[joints[1:], joints[0] + W]):
+        fill(xa + 3, xb - 3, 10, 80, np.array((0.74, 0.70, 0.62)) + rng.uniform(-0.03, 0.03))   # dlažba
+    for xa in range(0, W, 400):
+        fill(xa, xa + 410, 90, 104, (0.55, 0.54, 0.51))                     # obrubník
+    for x in joints:
+        pen(x, 8, x + rng.uniform(-8, 8), 82)
+    pen(-10, 5, W + 10, 5)                          # horní hrana (sem stojí domy)
+    pen(-10, 85, W + 10, 85)                        # hrana obrubníku
+    return np.dstack([img, np.ones((H, W), np.float32)])
+
+
 def main(*photos):
     OUT.mkdir(exist_ok=True)
     for photo, sheet in zip(photos, SHEETS):
         img = load(photo)
         cut_sheet(img, paper_model(img), sheet)
+    save(draw_sidewalk(), 'sidewalk', 1600)
     (OUT / 'sprites.json').write_text(json.dumps(SPRITES))
     icon = Image.new('RGBA', (180, 180), (143, 211, 255, 255))   # ikona na plochu iPadu
     cat = Image.open(OUT / 'cat_grey.png'); cat.thumbnail((160, 160), Image.LANCZOS)
@@ -310,6 +367,10 @@ def cut_sheet(img, coefs, sheet):
             for lname, leg in legs:
                 save(leg, lname, size, scale=f)
             SPRITES['cat_rig'] = rig
+        elif name == 'car':
+            save(rgba, name, size)
+            for cname, (hue, gain) in CAR_HUES.items():
+                save(shift_hue(rgba, hue, lambda h: (h > 0.25) & (h < 0.55), gain, min_sat=0.1), f'car_{cname}', size)
         elif name == 'house_red':
             save(rgba, name, size)
             for hname, hue in HOUSE_HUES.items():

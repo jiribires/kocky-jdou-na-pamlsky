@@ -120,7 +120,7 @@ export function buildLevel(di, S) {
         const clothes = [0.3, 0.5, 0.7].map(t => ({ t: t + R(-0.06, 0.06), sprite: pick(['tshirt', 'sock_blue', 'sock_green']) }))
         plats.push({ kind: 'line', x0: right - 4, y0, x2: p.x + 4, y2, y1: Math.min(560, Math.max(y0, y2) + R(35, 70)), clothes })
       } else if (type === 'car') {  // auto (každé třetí autobus) jede po silnici: kočky na něj seskočí a z něj vyskočí na další střechu
-        const sp = cars.length % 3 === 1 ? 'bus' : 'car'
+        const sp = cars.length % 3 === 1 ? 'bus' : ['car', 'car_red', 'car_blue', 'car_yellow'][cars.length % 4]   // barva bez rnd(), levely se nemění
         const cw = sp === 'bus' ? 280 : 190, ch = cw * S[sp].h / S[sp].w, cy = CAR_BASE - ch, hood = cy + ch * (sp === 'bus' ? 0.12 : 0.45)
         const vx = (rnd() < 0.5 ? -1 : 1) * R(30, 60)
         const tAir = Math.sqrt(2 * Math.max(10, cy - from) / G)
