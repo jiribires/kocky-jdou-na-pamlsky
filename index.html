@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kočky">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="icon" href="assets/icon.png">
+<title>Kočky jdou na pamlsky</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #7cc8f5; color: #2b2b2b;
+    touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    font-family: "Chalkboard SE", "Comic Sans MS", "Marker Felt", cursive;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block }
+  .screen {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3vh; text-align: center; background: linear-gradient(#7cc8f5, #e4f5ff);
+  }
+  .screen.dim { background: rgba(30, 40, 60, .6); color: #fff }
+  [hidden] { display: none !important }
+  h1, h2 { margin: 0; color: #fff; -webkit-text-stroke: 2px #2b2b2b; text-shadow: 0 4px 0 #2b2b2b }
+  h1 { font-size: min(8vw, 11vh) }
+  h2 { font-size: min(6vw, 8vh) }
+  p { margin: 0; font-size: min(3vw, 4vh) }
+  .row { display: flex; gap: 1.5vw; align-items: flex-end; justify-content: center; flex-wrap: wrap }
+  .row img { height: 13vh }
+  button {
+    font: inherit; font-size: min(3.2vw, 4.4vh); padding: .45em 1em; color: #2b2b2b; background: #ffd93b;
+    border: 3px solid #2b2b2b; border-radius: 1em; box-shadow: 0 5px 0 #2b2b2b; touch-action: manipulation; cursor: pointer;
+  }
+  button:active { transform: translateY(4px); box-shadow: 0 1px 0 #2b2b2b }
+  #home {
+    position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+    font-size: 18px; padding: .3em .9em; box-shadow: 0 3px 0 #2b2b2b; background: #fff;
+  }
+  #rotate {
+    display: none; position: fixed; inset: 0; z-index: 10; align-items: center; justify-content: center;
+    background: #7cc8f5; color: #fff; font-size: 7vw; -webkit-text-stroke: 1px #2b2b2b; text-align: center;
+  }
+  @media (orientation: portrait) { #rotate { display: flex } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<button id="home" class="home" hidden>Menu</button>
+
+<div id="menu" class="screen">
+  <h1>Kočky jdou na pamlsky</h1>
+  <div class="row">
+    <img src="assets/cat_grey.png" alt=""><img src="assets/cat_brown.png" alt="">
+    <img src="assets/cat_ginger.png" alt=""><img src="assets/cat_white.png" alt="">
+    <img src="assets/van.png" alt="">
+  </div>
+  <p>Ťukni = skok, podrž = vyšší skok<br>Na počítači: kliknutí nebo mezerník</p>
+  <div id="diffs" class="row"></div>
+  <script>
+    if (location.protocol === 'file:') document.getElementById('diffs').textContent =
+      'Hra se nedá spustit dvojklikem na soubor. Otevři ji přes webovou adresu (http://…).'
+  </script>
+</div>
+
+<div id="over" class="screen dim" hidden>
+  <h2>Au! Došla srdíčka.</h2>
+  <div class="row"><button id="retry">Zkusit znovu</button><button class="home">Menu</button></div>
+</div>
+
+<div id="won" class="screen" hidden>
+  <div class="row">
+    <img src="assets/cat_grey.png" alt=""><img src="assets/cat_brown.png" alt="">
+    <img src="assets/cat_ginger.png" alt=""><img src="assets/cat_white.png" alt="">
+    <img src="assets/van.png" alt="">
+  </div>
+  <h2>Hurá! Kočky jsou u pamlsků!</h2>
+  <button class="home">Hrát znovu</button>
+</div>
+
+<div id="rotate">Otoč iPad na šířku</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
