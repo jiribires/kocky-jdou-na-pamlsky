@@ -1,6 +1,7 @@
 """Vyřízne herní grafiku z fotky kresby a uloží ji jako průhledné PNG do assets/.
 
-Použití:  python3 tools/cut_assets.py ~/Downloads/IMG_8124.HEIC
+Použití:  python3 tools/cut_assets.py ~/Downloads/IMG_8124.HEIC ~/Downloads/IMG_8126.HEIC ~/Downloads/IMG_8127.HEIC
+          (fotky v pořadí listů v SHEETS)
 Potřebuje: pip install pillow numpy scipy   (HEIC převádí přes macOS `sips`)
 
 Souřadnice v BOXES jsou v náhledu zmenšeném na šířku 2000 px.
@@ -19,6 +20,8 @@ PREVIEW_W = 2000
 #   keep: 'largest' = jen největší souvislý kus, 'all' = všechny kusy nad min. velikostí
 #   seal_bottom: kresba končí u kraje papíru, spodní okraj se bere jako obrys
 #   no_pencil: bere jen fixu (barvu a černou), tužku ignoruje
+#   rect=jas: obdélník bez průhlednosti, barvy vynásobené jasem (silnice je fixou jen světle šedá)
+#   top_erase: obdélníky, které jsou vidět, ale kočky po nich neběhají (anténa) – vynechají se jen z profilu
 #   silhouette=práh: obrys jen tužkou (čím vyšší práh, tím slabší čáru najde) – tvar = mezi krajními čarami v každém řádku a pod nejvyšší čarou ve sloupci
 ASSETS = {
     'sun':        ((55, 75, 400, 400), 360, dict(keep='all', no_pencil=True, erase=[(352, 120, 410, 168)])),
@@ -36,6 +39,24 @@ ASSETS = {
     'sock_green': ((1311.5, 1093, 1365, 1186), 110, {}),
     'tree':       ((1392, 1094, 1705, 1458), 520, dict(seal_bottom=True, no_pencil=True, erase=[(1530, 1085, 1580, 1096.5)])),
 }
+# druhý list (IMG_8126): ulice
+STREET = {
+    'bus':        ((84, 684, 553, 970), 520, dict(erase=[(492, 680, 510, 716)])),
+    'sign':       ((446, 399, 578, 706), 300, {}),
+    'lamp':       ((688, 390, 772, 706), 300, {}),
+    'semafor':    ((962, 420, 1066, 866), 360, dict(erase=[(1060, 470, 1100, 540)])),
+    'dog2':       ((1398, 270, 1852, 538), 520, dict(erase=[(1480, 255, 1515, 287)])),
+    'road':       ((430, 1112, 1900, 1320), 1400, dict(rect=0.75)),
+    'road_zebra': ((45, 1112, 430, 1320), 367, dict(rect=0.75)),
+}
+# třetí list (IMG_8127): předměstí
+SUBURB = {
+    'house_family': ((735, 335, 1210, 785), 520, dict(erase=[(735, 630, 749, 790)],     # bez tahu vedle levé stěny
+                                                      top_erase=[(1028, 360, 1080, 400), (1044, 360, 1060, 432)])),
+    'garage':       ((1284, 501, 1622, 772), 400, dict(silhouette=0.80)),
+    'bus_stop':     ((192, 1108, 412, 1362), 300, {}),
+}
+SHEETS = [ASSETS, STREET, SUBURB]
 
 # Ocas kočky leží přes oblak nakreslený tužkou: vlevo od těla se nechá jen pás kolem ocasu.
 TAIL = [(545, 527), (580, 505), (620, 485), (660, 468), (700, 458)]
@@ -89,6 +110,8 @@ def cut(img, coefs, box, opt):
     x0, y0, x1, y1 = (int(round(v * s)) for v in box)
     crop = img[y0:y1, x0:x1] / paper_at(coefs, x0, y0, x1, y1, H, W)
     crop = np.clip((crop - 0.10) / 0.85, 0, 1)          # papír -> čistě bílá, barvy sytější
+    if opt.get('rect'):
+        return np.dstack([crop * opt['rect'], np.ones(crop.shape[:2], np.float32)])
     lum, sat = crop.mean(2), np.ptp(crop, 2)
     ink = ((lum < 0.40) | (sat > 0.14)) if opt.get('no_pencil') else ((lum < 0.80) | (sat > 0.14))
     yy, xx = np.mgrid[0:crop.shape[0], 0:crop.shape[1]]
@@ -117,6 +140,8 @@ def cut(img, coefs, box, opt):
         tol = 4 * s
         left, right, top = (wall_edge(e, tol) for e in (left, right, top))
         fg = (xx >= left[:, None]) & (xx <= right[:, None]) & (yy >= top[None, :])
+        ys, xs = np.nonzero(fg)                                   # oříznout na obsah, jinak má okraj průhledné sloupce
+        crop, fg = crop[ys.min():ys.max() + 1, xs.min():xs.max() + 1], fg[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
         return np.dstack([crop, ndi.gaussian_filter(fg.astype(np.float32), 0.8)])
     r = max(2, int(1.5 * s))
     closed = ndi.binary_dilation(ink, iterations=r)
@@ -241,7 +266,7 @@ def shift_hue(rgba, hue):
 SPRITES = {}   # rozměry + horní hrana obrázku (po čem kočky běhají), ukládá se do sprites.json
 
 
-def save(rgba, name, size, scale=None):
+def save(rgba, name, size, scale=None, top_from=None):
     im = Image.fromarray((rgba * 255).astype(np.uint8), 'RGBA')
     if scale:
         im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.LANCZOS)
@@ -249,17 +274,30 @@ def save(rgba, name, size, scale=None):
         im.thumbnail((size, size), Image.LANCZOS)
     im.save(OUT / f'{name}.png', optimize=True)
     a = np.asarray(im)[..., 3] > 128
+    if top_from is not None:   # profil z jiné alfy stejného rozměru (bez antény)
+        assert top_from.shape == rgba.shape[:2], name
+        a = np.asarray(Image.fromarray((top_from * 255).astype(np.uint8)).resize(im.size, Image.LANCZOS)) > 128
     cols = np.linspace(0, im.width - 1, 64).round().astype(int)
     top = [round(float(np.argmax(a[:, c])) / im.height, 3) if a[:, c].any() else 1.0 for c in cols]
+    top[0], top[-1] = top[1], top[-2]   # krajní sloupec často chytí jen přetaženou čáru podlahy nebo okraj rozmazání
     SPRITES[name] = {'w': im.width, 'h': im.height, 'top': top}
     return im
 
 
-def main(photo):
+def main(*photos):
     OUT.mkdir(exist_ok=True)
-    img = load(photo)
-    coefs = paper_model(img)
-    for name, (box, size, opt) in ASSETS.items():
+    for photo, sheet in zip(photos, SHEETS):
+        img = load(photo)
+        cut_sheet(img, paper_model(img), sheet)
+    (OUT / 'sprites.json').write_text(json.dumps(SPRITES))
+    icon = Image.new('RGBA', (180, 180), (143, 211, 255, 255))   # ikona na plochu iPadu
+    cat = Image.open(OUT / 'cat_grey.png'); cat.thumbnail((160, 160), Image.LANCZOS)
+    icon.alpha_composite(cat, ((180 - cat.width) // 2, (180 - cat.height) // 2))
+    icon.convert('RGB').save(OUT / 'icon.png')
+
+
+def cut_sheet(img, coefs, sheet):
+    for name, (box, size, opt) in sheet.items():
         rgba = cut(img, coefs, box, opt)
         if name == 'cat':
             f = size / max(rgba.shape[:2])
@@ -276,15 +314,13 @@ def main(photo):
             save(rgba, name, size)
             for hname, hue in HOUSE_HUES.items():
                 save(shift_hue(rgba, hue), f'house_{hname}', size)
+        elif 'top_erase' in opt:
+            prof = cut(img, coefs, box, {**opt, 'erase': opt.get('erase', []) + opt['top_erase']})
+            save(rgba, name, size, top_from=prof[..., 3])
         else:
             save(rgba, name, size)
         print('ok', name)
-    (OUT / 'sprites.json').write_text(json.dumps(SPRITES))
-    icon = Image.new('RGBA', (180, 180), (143, 211, 255, 255))   # ikona na plochu iPadu
-    cat = Image.open(OUT / 'cat_grey.png'); cat.thumbnail((160, 160), Image.LANCZOS)
-    icon.alpha_composite(cat, ((180 - cat.width) // 2, (180 - cat.height) // 2))
-    icon.convert('RGB').save(OUT / 'icon.png')
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(*sys.argv[1:])

@@ -19,7 +19,7 @@ export const DIFFS = [
 const PARTS = [
   { name: 'Centrum', n: 28, roof: [240, 380], sprites: ['block', 'grey', 'block', 'house_red', 'house_blue'], stretch: [0.9, 1.35], line: 0.2, car: 0 },
   { name: 'Ulice', n: 22, roof: [400, 450], sprites: ['block', 'house_red', 'house_yellow', 'house_blue'], stretch: [1.1, 1.6], line: 0, car: 0.6 },
-  { name: 'Předměstí', n: 28, roof: [320, 450], sprites: ['house_red', 'house_yellow', 'house_blue', 'tree', 'tree'], stretch: [0.9, 1.3], line: 0.2, car: 0 },
+  { name: 'Předměstí', n: 28, roof: [320, 450], sprites: ['house_red', 'house_yellow', 'house_blue', 'house_family', 'tree', 'tree'], stretch: [0.9, 1.3], line: 0.2, car: 0 },
   { name: 'Cíl', n: 3, roof: [390, 430], sprites: ['house_yellow', 'house_red', 'house_blue'], stretch: [1, 1.3], line: 0, car: 0 },
 ]
 
@@ -119,16 +119,18 @@ export function buildLevel(di, S) {
         const y0 = from + 36, y2 = edge(p, false) - 4
         const clothes = [0.3, 0.5, 0.7].map(t => ({ t: t + R(-0.06, 0.06), sprite: pick(['tshirt', 'sock_blue', 'sock_green']) }))
         plats.push({ kind: 'line', x0: right - 4, y0, x2: p.x + 4, y2, y1: Math.min(560, Math.max(y0, y2) + R(35, 70)), clothes })
-      } else if (type === 'car') {  // auto jede po silnici: kočky na něj seskočí a z něj vyskočí na další střechu
-        const cw = 190, ch = cw * S.car.h / S.car.w, cy = CAR_BASE - ch, hood = cy + ch * 0.45
+      } else if (type === 'car') {  // auto (každé třetí autobus) jede po silnici: kočky na něj seskočí a z něj vyskočí na další střechu
+        const sp = cars.length % 3 === 1 ? 'bus' : 'car'
+        const cw = sp === 'bus' ? 280 : 190, ch = cw * S[sp].h / S[sp].w, cy = CAR_BASE - ch, hood = cy + ch * (sp === 'bus' ? 0.12 : 0.45)
         const vx = (rnd() < 0.5 ? -1 : 1) * R(30, 60)
         const tAir = Math.sqrt(2 * Math.max(10, cy - from) / G)
         const x0 = right + d.speed * tAir - vx * tAir - 70         // kočka dopadne 70 od zadku auta
         const front = x0 + vx * (tAir + (cw - FRONT - 70) / d.speed) + cw
-        if (edge(p, false) - hood < -JUMP_PEAK * 0.7) p = withLeftTop(p, hood - JUMP_PEAK * 0.7)
+        // z auta musí stačit i krátké ťuknutí: když je střecha moc vysoko, místo domu je nízká garáž
+        if (edge(p, false) - hood < -JUMP_PEAK * 0.45) p = withLeftTop(solid('garage', p.y, p.stretch, p.flip), hood - JUMP_PEAK * 0.45)
         p.x = front + Math.max(40, d.gap * reach(edge(p, false) - hood))
         cars.push({ plat: plats.length, x0, vx, tieX: right })
-        plats.push({ kind: 'car', sprite: 'car', car: cars.length - 1, x: x0, y: cy, w: cw, h: ch, flip: vx < 0, top: S.car.top })
+        plats.push({ kind: 'car', sprite: sp, car: cars.length - 1, x: x0, y: cy, w: cw, h: ch, flip: vx < 0, top: S[sp].top })
       } else {
         const f = type === 'easy' ? d.gap * 0.7 : d.gap * R(0.85, 1)
         p.x = right + Math.max(50, f * reach(edge(p, false) - from))

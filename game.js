@@ -218,12 +218,32 @@ function drawEndCats(van) {
   }
 }
 
+// Silnice ze synovy kresby: dílky se opakují po cyklech, v každém je přechod se semaforem a dvě věci na chodníku.
+const ROAD_Y = GROUND_Y + 25, ROAD_H = VIEW_H - ROAD_Y
+const TILES = ['road', 'road_zebra', 'road', 'road']
+const tileW = n => ROAD_H * SPR[n].w / SPR[n].h
+const CYCLE = TILES.reduce((w, n) => w + tileW(n), 0)
+const PROPS = ['lamp', 'sign', 'lamp', 'bus_stop'], PROP_H = { lamp: 150, sign: 130, semafor: 170, bus_stop: 110 }
+
 function drawRoad(a, b) {
   ctx.fillStyle = '#d9d4c7'; ctx.fillRect(a, GROUND_Y, b - a, 22)                          // chodník
   ctx.fillStyle = '#9a958a'; ctx.fillRect(a, GROUND_Y + 20, b - a, 5)                       // obrubník
-  ctx.fillStyle = '#5d6168'; ctx.fillRect(a, GROUND_Y + 25, b - a, VIEW_H - GROUND_Y - 25)  // silnice
-  ctx.fillStyle = '#f4f1e8'
-  for (let x = Math.floor(a / 120) * 120; x < b; x += 120) ctx.fillRect(x, 684, 60, 7)
+  const prop = (n, x) => {
+    const h = PROP_H[n], w = h / aspect(n)
+    if (x + w > a && x < b) sprite(n, x, GROUND_Y + 16 - h, w, h)
+  }
+  for (let c = Math.floor(a / CYCLE); c * CYCLE < b; c++) {
+    let x = c * CYCLE
+    for (const n of TILES) {
+      const w = tileW(n)
+      if (x + w > a && x < b) sprite(n, x, ROAD_Y, w + 1, ROAD_H)   // +1 px, ať mezi dílky není spára
+      if (n === 'road_zebra') prop('semafor', x - 45)
+      x += w
+    }
+    const k = ((c % 2) + 2) % 2 * 2
+    prop(PROPS[k], c * CYCLE + 250)
+    prop(PROPS[k + 1], c * CYCLE + 1300)
+  }
   ctx.fillStyle = '#3d3a35'; ctx.fillRect(a, GROUND_Y - 1.5, b - a, 3)
 }
 
@@ -259,12 +279,12 @@ function draw() {
   for (const p of level.plats) if (p.kind === 'line' && vis(p.x0, p.x2)) drawLine(p)
   drawRoad(camX - 10, x1 + 10)
 
-  const dw = 130, dh = dw * aspect('dog')
+  const dw = 130
   level.dogs.forEach((g, i) => {
-    const x = dogX(g, s.t)
+    const x = dogX(g, s.t), n = i % 2 ? 'dog2' : 'dog', dh = dw * aspect(n)   // psi se střídají s čoklem
     if (!vis(x - dw, x + dw)) return
     const since = s.t - fx.bite, hop = i === fx.biteDog && since < 1 ? Math.abs(Math.sin(since * 10)) * 30 : 0
-    sprite('dog', x - dw / 2, DOG_BASE - dh - hop, dw, dh, Math.cos(s.t * g.w + g.ph) < 0)
+    sprite(n, x - dw / 2, DOG_BASE - dh - hop, dw, dh, Math.cos(s.t * g.w + g.ph) < 0)
   })
   if (fx.end) drawEndCats(level.plats[level.van])
   if (s.t < INTRO) {                    // úvod: dodávka s pamlsky ujíždí kočkám
