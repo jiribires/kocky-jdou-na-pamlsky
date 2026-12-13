@@ -1,6 +1,7 @@
 """Vyřízne herní grafiku z fotky kresby a uloží ji jako průhledné PNG do assets/.
 
-Použití:  python3 tools/cut_assets.py ~/Downloads/IMG_8124.HEIC ~/Downloads/IMG_8126.HEIC ~/Downloads/IMG_8127.HEIC
+Použití:  python3 tools/cut_assets.py ~/Downloads/IMG_8124.HEIC ~/Downloads/IMG_8126.HEIC ~/Downloads/IMG_8127.HEIC \
+          ~/Downloads/IMG_8128.HEIC
           (fotky v pořadí listů v SHEETS)
 Potřebuje: pip install pillow numpy scipy   (HEIC převádí přes macOS `sips`)
 
@@ -9,7 +10,7 @@ Souřadnice v BOXES jsou v náhledu zmenšeném na šířku 2000 px.
 import json, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage as ndi
 
 OUT = Path(__file__).resolve().parent.parent / 'assets'
@@ -64,7 +65,11 @@ SUBURB = {
     'garage':       ((1284, 501, 1622, 772), 400, dict(silhouette=0.80)),
     'bus_stop':     ((192, 1108, 412, 1362), 300, {}),
 }
-SHEETS = [ASSETS, STREET, SUBURB]
+# čtvrtý list (IMG_8128): kopce do nejvzdálenější vrstvy (ve hře se opakují, každý druhý dílek zrcadlově)
+HILLS = {
+    'hills': ((4, 380, 1985, 1440), 1600, dict(erase=[(860, 405, 1016, 516)])),   # bez nápisu „KOPCE“ a šipky
+}
+SHEETS = [ASSETS, STREET, SUBURB, HILLS]
 
 # Ocas kočky leží přes oblak nakreslený tužkou: vlevo od těla se nechá jen pás kolem ocasu.
 TAIL = [(545, 527), (580, 505), (620, 485), (660, 468), (700, 458)]
@@ -345,17 +350,103 @@ def draw_sidewalk(W=1600, H=108, seed=7):
     return np.dstack([img, np.ones((H, W), np.float32)])
 
 
+def marker(img, strokes, width, color, opacity, wrap=False, clip=None):
+    """Tahy fixou (seznam lomených čar) do RGBA obrázku naráz: barva se násobí s tím, co už tam je
+    (s dřívějšími tahy se sytí), průhlednost se doplní."""
+    H, W = img.shape[:2]
+    layer = Image.new('L', (W, H))
+    d = ImageDraw.Draw(layer)
+    for pts in strokes:
+        for dx in ((-W, 0, W) if wrap else (0,)):                   # wrap: přes kraj, ať dílek navazuje
+            d.line([(x + dx, y) for x, y in pts], fill=255, width=width, joint='curve')
+            for x, y in (pts[0], pts[-1]):                              # kulaté konce jako u fixy
+                d.ellipse([x + dx - width / 2, y - width / 2, x + dx + width / 2, y + width / 2], fill=255)
+    a = np.asarray(layer, np.float32) / 255
+    if clip is not None:
+        a = a * clip
+    img[..., :3] *= 1 - (a * opacity)[..., None] * (1 - np.array(color, np.float32))
+    img[..., 3] = np.maximum(img[..., 3], a)
+
+
+def zigzag(rng, x0, x1, y0, y1, step):
+    """Body tahu tam a zpět přes obdélník, jak dítě vybarvuje plochu."""
+    pts, y, r = [], y0, 0
+    while y <= y1:
+        a, b = (x0, x1) if r % 2 == 0 else (x1, x0)
+        pts += [(a + rng.normal(0, 4), y + rng.normal(0, 1.5)), (b + rng.normal(0, 4), y + step / 3 + rng.normal(0, 1.5))]
+        y, r = y + step + rng.normal(0, 1), r + 1
+    return pts
+
+
+def draw_sky(W=1600, H=900, seed=3):
+    """Obloha vybarvená modrou fixou: nahoře sytější, dole světlejší; dílek se dá řadit za sebe.
+    Podklad je souvislý (žádný bílý papír), tahy fixy ho jen jemně ztmavují."""
+    rng = np.random.default_rng(seed)
+    top, bottom = np.array((0.55, 0.79, 0.96)), np.array((0.84, 0.94, 1.0))
+    k = np.clip(np.arange(H) / H, 0, 1)[:, None, None]
+    img = np.ones((H, W, 4), np.float32)
+    img[..., :3] = top + (bottom - top) * k                              # podklad: plynulý přechod
+    for y in np.arange(-6, H + 10, 12.0):                              # řádek vodorovných tahů naráz: v řádku
+        x, row = rng.uniform(-200, 0), []                               # se nepřekrývají, ztmaví jen styk řádků
+        while x < W:
+            L, yy = rng.uniform(150, 500), y + rng.normal(0, 2)
+            row.append([(x, yy), (x + L / 2, yy + rng.normal(0, 1.5)), (x + L, yy + rng.normal(0, 2))])
+            x += L + rng.uniform(0, 14)                                 # mezi tahy občas kousek podkladu
+        marker(img, row, 16, np.clip(top + (bottom - top) * np.clip(y / H, 0, 1) - 0.08, 0, 1), 0.22, wrap=True)
+    return img
+
+
+def draw_button(color, seed, W=360, H=130, R=40, m=10):
+    """Tlačítko „nakreslené“: papír, vybarvený fixou (trochu přes čáru) a roztřeseně obtažený perem."""
+    rng = np.random.default_rng(seed)
+    img = np.zeros((H, W, 4), np.float32)
+    img[..., :3] = 1
+    corners = ((W - m - R, m + R, -90), (W - m - R, H - m - R, 0), (m + R, H - m - R, 90), (m + R, m + R, 180))
+    outline = [(cx + R * np.cos(a), cy + R * np.sin(a)) for cx, cy, a0 in corners for a in np.radians(np.linspace(a0, a0 + 90, 7))]
+    inside = Image.new('L', (W, H))
+    ImageDraw.Draw(inside).polygon(outline, fill=255)
+    img[..., 3] = np.asarray(inside, np.float32) / 255                # papír uvnitř obrysu
+    if color:
+        over = np.asarray(inside.filter(ImageFilter.MaxFilter(7)), np.float32) / 255
+        marker(img, [zigzag(rng, m - 6, W - m + 6, m + 2, H - m, 10)], 13, color, 0.8, clip=over)
+    pts = []                                                           # obrys perem, hustě a roztřeseně
+    for (x0, y0), (x1, y1) in zip(outline, outline[1:] + outline[:2]):
+        n = max(1, int(np.hypot(x1 - x0, y1 - y0) / 20))
+        pts += [(x0 + (x1 - x0) * t + rng.normal(0, 1.2), y0 + (y1 - y0) * t + rng.normal(0, 1.2)) for t in np.arange(n) / n]
+    marker(img, [pts + pts[:2]], 7, (0.15, 0.15, 0.15), 1)                # konec přetáhnout přes začátek
+    return img
+
+
+BUTTONS = {'green': (0.55, 0.85, 0.42), 'yellow': (1.0, 0.85, 0.25), 'orange': (1.0, 0.62, 0.25),
+           'red': (0.98, 0.38, 0.38), 'white': None}
+
+
 def main(*photos):
     OUT.mkdir(exist_ok=True)
     for photo, sheet in zip(photos, SHEETS):
         img = load(photo)
         cut_sheet(img, paper_model(img), sheet)
     save(draw_sidewalk(), 'sidewalk', 1600)
+    Image.fromarray((draw_sky()[..., :3] * 255).astype(np.uint8)).save(OUT / 'sky.jpg', quality=85)
+    for i, (name, color) in enumerate(BUTTONS.items()):                 # tlačítka v menu (CSS border-image)
+        Image.fromarray((draw_button(color, i) * 255).astype(np.uint8), 'RGBA').save(OUT / f'btn_{name}.png', optimize=True)
     (OUT / 'sprites.json').write_text(json.dumps(SPRITES))
-    icon = Image.new('RGBA', (180, 180), (143, 211, 255, 255))   # ikona na plochu iPadu
-    cat = Image.open(OUT / 'cat_grey.png'); cat.thumbnail((160, 160), Image.LANCZOS)
-    icon.alpha_composite(cat, ((180 - cat.width) // 2, (180 - cat.height) // 2))
-    icon.convert('RGB').save(OUT / 'icon.png')
+    big = draw_icon(1024)                                           # ikona aplikace: iPad (180), manifest (192, 512)
+    for size, name in ((180, 'icon.png'), (192, 'icon-192.png'), (512, 'icon-512.png')):
+        big.resize((size, size), Image.LANCZOS).save(OUT / name, optimize=True)
+
+
+def draw_icon(n):
+    """Ikona ze synových kreseb: obloha fixou, slunce, kopce a dvě kočky. Neprůhledná (iPad rohy zakulatí sám)."""
+    icon = Image.open(OUT / 'sky.jpg').convert('RGBA').crop((0, 0, 900, 900)).resize((n, n), Image.LANCZOS)
+    hills = Image.open(OUT / 'hills.png')
+    hills = hills.resize((int(n * 1.5), int(n * 1.5 * hills.height / hills.width)), Image.LANCZOS)
+    icon.alpha_composite(hills, (-int(n * 0.12), int(n * 0.42)))
+    for name, w, x, y in (('sun', 0.30, 0.06, 0.05), ('cat_ginger', 0.56, 0.42, 0.14), ('cat_grey', 0.72, 0.04, 0.46)):
+        im = Image.open(OUT / f'{name}.png')
+        im = im.resize((int(n * w), int(n * w * im.height / im.width)), Image.LANCZOS)
+        icon.alpha_composite(im, (int(n * x), int(n * y)))
+    return icon.convert('RGB')
 
 
 def cut_sheet(img, coefs, sheet):

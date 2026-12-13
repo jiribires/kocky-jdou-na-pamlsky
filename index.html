@@ -6,10 +6,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Kočky">
+<meta name="apple-mobile-web-app-title" content="Mlsné čičinky">
+<meta name="theme-color" content="#7cc8f5">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icon.png">
 <link rel="icon" href="assets/icon.png">
-<title>Kočky jdou na pamlsky</title>
+<title>Mlsné čičinky</title>
 <style>
   html, body {
     margin: 0; height: 100%; overflow: hidden; background: #7cc8f5; color: #2b2b2b;
@@ -20,7 +22,7 @@
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block }
   .screen {
     position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 3vh; text-align: center; background: linear-gradient(#7cc8f5, #e4f5ff);
+    gap: 3vh; text-align: center; background: #7cc8f5 url(assets/sky.jpg) center / cover;
   }
   .screen.dim { background: rgba(30, 40, 60, .6); color: #fff }
   [hidden] { display: none !important }
@@ -30,15 +32,21 @@
   p { margin: 0; font-size: min(3vw, 4vh) }
   .row { display: flex; gap: 1.5vw; align-items: flex-end; justify-content: center; flex-wrap: wrap }
   .row img { height: 13vh }
+  /* tlačítka nakreslená fixou (tools/cut_assets.py): rohy se nedeformují, střed se natáhne */
   button {
-    font: inherit; font-size: min(3.2vw, 4.4vh); padding: .45em 1em; color: #2b2b2b; background: #ffd93b;
-    border: 3px solid #2b2b2b; border-radius: 1em; box-shadow: 0 5px 0 #2b2b2b; touch-action: manipulation; cursor: pointer;
+    font: inherit; font-size: min(3.2vw, 4.4vh); padding: .05em .45em; color: #2b2b2b; background: none;
+    border: .6em solid transparent; border-image: url(assets/btn_yellow.png) 50 fill / .6em stretch;
+    touch-action: manipulation; cursor: pointer;
   }
-  button:active { transform: translateY(4px); box-shadow: 0 1px 0 #2b2b2b }
+  button:active { transform: translateY(3px) scale(.97) }
+  .b-green { border-image-source: url(assets/btn_green.png) }
+  .b-orange { border-image-source: url(assets/btn_orange.png) }
+  .b-red { border-image-source: url(assets/btn_red.png) }
   #home {
     position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
-    font-size: 18px; padding: .3em .9em; box-shadow: 0 3px 0 #2b2b2b; background: #fff;
+    font-size: 18px; border-image-source: url(assets/btn_white.png);
   }
+  #safe { position: fixed; top: 0; height: env(safe-area-inset-top); visibility: hidden }   /* výška stavového řádku iPadu */
   #rotate {
     display: none; position: fixed; inset: 0; z-index: 10; align-items: center; justify-content: center;
     background: #7cc8f5; color: #fff; font-size: 7vw; -webkit-text-stroke: 1px #2b2b2b; text-align: center;
@@ -48,10 +56,11 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="safe"></div>
 <button id="home" class="home" hidden>Menu</button>
 
 <div id="menu" class="screen">
-  <h1>Kočky jdou na pamlsky</h1>
+  <h1>Mlsné čičinky</h1>
   <div class="row">
     <img src="assets/cat_grey.png" alt=""><img src="assets/cat_brown.png" alt="">
     <img src="assets/cat_ginger.png" alt=""><img src="assets/cat_white.png" alt="">

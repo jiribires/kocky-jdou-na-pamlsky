@@ -16,14 +16,18 @@ try {
   throw e
 }
 
+const SKY = new Image()                  // obloha se načte na pozadí; než dorazí, kreslí se přechod barev
+SKY.src = 'assets/sky.jpg'
+
 const cv = $('game'), ctx = cv.getContext('2d')
-let scale = 1, viewW = 1000
+let scale = 1, viewW = 1000, safeTop = 0
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1)
   cv.width = Math.round(innerWidth * dpr)
   cv.height = Math.round(innerHeight * dpr)
   scale = cv.height / VIEW_H
   viewW = cv.width / scale
+  safeTop = $('safe').offsetHeight * VIEW_H / innerHeight   // jako aplikace na ploše: pod stavový řádek s hodinami
 }
 addEventListener('resize', resize)
 resize()
@@ -84,12 +88,12 @@ function start(di) {
   SFX.drive(0.6); meow(1)
   show(null)
 }
-const COLORS = ['#8be37a', '#ffd93b', '#ff9f43', '#ff5a5a']
+const COLORS = ['green', 'yellow', 'orange', 'red']   // nakreslená tlačítka assets/btn_*.png
 $('diffs').textContent = ''
 DIFFS.forEach((d, i) => {
   const b = document.createElement('button')
   b.textContent = d.name
-  b.style.background = COLORS[i]
+  b.className = 'b-' + COLORS[i]
   b.onclick = () => start(i)
   $('diffs').append(b)
 })
@@ -259,6 +263,15 @@ function drawSidewalk(a, b, y, up) {
   ctx.restore()
 }
 
+// --- kopce (synova kresba): nejvzdálenější vrstva, opakuje se dokola a posouvá se nejpomaleji ---
+const HILLS = 0.25, HILLS_Y = 220, HILLS_H = 412   // spodní okraj kopců je pod vzdáleným chodníkem
+function drawHills(camX) {   // každý druhý dílek zrcadlově: na spoji se potkají stejné okraje, obrys navazuje
+  const w = HILLS_H / aspect('hills')
+  for (let i = Math.floor(camX * HILLS / w); i * w - camX * HILLS < viewW; i++) {
+    sprite('hills', i * w - camX * HILLS, HILLS_Y, w + 1, HILLS_H, (i & 1) === 1)
+  }
+}
+
 // --- pozadí: tytéž domy v dálce (poloviční, posouvají se pomaleji, v oparu) a odbočky do dálky ---
 const FAR = 0.5, FAR_BASE = GROUND_Y - 50, FAR_ROAD = 50.5   // FAR_ROAD: bližší chodník vzdálené ulice končí na GROUND_Y
 const SIDE_W = 150
@@ -330,22 +343,40 @@ function draw() {
   const camX = s.L.x - viewW * 0.35, x1 = camX + viewW
   const vis = (a, b) => b > camX - 60 && a < x1 + 60
   ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, cv.width, cv.height)
   ctx.imageSmoothingQuality = 'high'
   const sky = ctx.createLinearGradient(0, 0, 0, cv.height)
   sky.addColorStop(0, '#7cc8f5')
   sky.addColorStop(1, '#e4f5ff')
-  ctx.fillStyle = sky
-  ctx.fillRect(0, 0, cv.width, cv.height)
+  // Pozadí odzadu dopředu. Opar (barva oblohy) jde jen přes to, co už je nakreslené (source-atop);
+  // obloha fixou a slunce se pak dokreslí až za to (destination-over), aby je opar nezakryl.
+  const haze = a => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.globalCompositeOperation = 'source-atop'
+    ctx.globalAlpha = a
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, cv.width, GROUND_Y * scale)
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
+  }
+  ctx.setTransform(scale, 0, 0, scale, 0, 0)
+  drawHills(camX)
+  haze(0.25)                             // kopce jsou ještě dál než domy: opar navíc
   drawFar(camX)
   ctx.setTransform(scale, 0, 0, scale, 0, 0)
   for (const x of sides) drawSide(camX, x, false)
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.globalAlpha = 0.55                 // opar: vzdálené domy splývají s oblohou
-  ctx.fillStyle = sky
-  ctx.fillRect(0, 0, cv.width, GROUND_Y * scale)
-  ctx.globalAlpha = 1
+  haze(0.55)
+  ctx.globalCompositeOperation = 'destination-over'
   ctx.setTransform(scale, 0, 0, scale, 0, 0)
   sprite('sun', viewW * 0.3 - 75, 95, 150, 150 * aspect('sun'))
+  if (SKY.naturalWidth) {                // obloha vybarvená fixou, dílky za sebou
+    const w = VIEW_H * SKY.width / SKY.height
+    for (let x = 0; x < viewW; x += w) ctx.drawImage(SKY, x, 0, w + 1, VIEW_H)
+  } else {
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, viewW, VIEW_H)
+  }
+  ctx.globalCompositeOperation = 'source-over'
 
   ctx.setTransform(scale, 0, 0, scale, -camX * scale, 0)
   for (const p of level.plats) if (p.kind === 'solid' && vis(p.x, p.x + p.w)) sprite(p.sprite, p.x, p.y, p.w, p.h, p.flip)
@@ -394,12 +425,12 @@ function draw() {
   const hw = 40, hh = hw * aspect('heart'), slots = Math.max(DIFFS[s.di].hearts, s.hearts)
   for (let i = 0; i < slots; i++) {
     ctx.globalAlpha = i < s.hearts ? 1 : 0.22
-    ctx.drawImage(IMG.heart, 18 + i * (hw + 8), 14, hw, hh)
+    ctx.drawImage(IMG.heart, 18 + i * (hw + 8), 14 + safeTop, hw, hh)
   }
   ctx.globalAlpha = 1
   if (fx.banner > 0) {
     ctx.globalAlpha = Math.min(1, fx.banner)
-    text(`Část ${s.part + 1}: ${level.parts[s.part].name}`, viewW / 2, 80, 46, '#fff')
+    text(`Část ${s.part + 1}: ${level.parts[s.part].name}`, viewW / 2, 80 + safeTop, 46, '#fff')
     ctx.globalAlpha = 1
   }
   if (fx.flash > 0) {
