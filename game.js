@@ -261,7 +261,7 @@ function drawSidewalk(a, b, y, up) {
 
 // --- pozadí: tytéž domy v dálce (poloviční, posouvají se pomaleji, v oparu) a odbočky do dálky ---
 const FAR = 0.5, FAR_BASE = GROUND_Y - 50, FAR_ROAD = 50.5   // FAR_ROAD: bližší chodník vzdálené ulice končí na GROUND_Y
-const SIDE_W = 150, SIDE_NARROW = 0.6, SIDE_SHIFT = 0.8
+const SIDE_W = 150
 const SIDE_Y = FAR_BASE + FAR * (ROAD_Y + FAR_ROAD - GROUND_Y)    // kde odbočka vjíždí do vzdálené silnice
 let far = [], sides = []
 function farCity() {
@@ -290,30 +290,25 @@ function drawFar(camX) {
   drawRoad(a, b, FAR_ROAD)               // vzdálená ulice
 }
 
-// Odbočka (synova kresba) vede z hlavní silnice přes oba chodníky do vzdálené silnice; nahoru se zužuje
-// a posouvá pomaleji (perspektiva). Kreslí se po vodorovných proužcích: část za GROUND_Y patří k pozadí
-// (kreslí se před oparem), část přes hlavní chodník až po něm. Okraje jsou obrubníky – tam chodníky končí.
+// Odbočka (synova kresba) vede z hlavní silnice přes oba chodníky do vzdálené silnice, rovně jako synovy kresby.
+// Část za GROUND_Y patří k pozadí (kreslí se před oparem), část přes hlavní chodník až po něm.
+// Okraje jsou obrubníky – tam chodníky končí.
 function drawSide(camX, x, near) {
-  const vc = viewW / 2, cb = x - camX + SIDE_W / 2, ct = vc + (cb - vc) * SIDE_SHIFT
-  if (Math.min(cb, ct) > viewW + SIDE_W || Math.max(cb, ct) < -SIDE_W) return
-  const H = ROAD_Y + 1 - SIDE_Y, ya = near ? GROUND_Y : SIDE_Y, yb = near ? ROAD_Y + 1 : GROUND_Y
-  const at = y => {                      // levý a pravý okraj ve výšce y; t: 0 u vzdálené silnice, 1 u hlavní
-    const t = (y - SIDE_Y) / H, w = SIDE_W * (SIDE_NARROW + (1 - SIDE_NARROW) * t), c = ct + (cb - ct) * t
-    return [c - w / 2, c + w / 2, t]
-  }
-  const img = IMG.road_side, N = Math.ceil((yb - ya) / 1.5), dy = (yb - ya) / N
+  const l = x - camX
+  if (l > viewW || l + SIDE_W < 0) return
+  const img = IMG.road_side, H = ROAD_Y + 1 - SIDE_Y, ya = near ? GROUND_Y : SIDE_Y, yb = near ? ROAD_Y + 1 : GROUND_Y
+  const N = Math.ceil((yb - ya) / 1.5), dy = (yb - ya) / N
   for (let i = 0; i < N; i++) {
-    const y = ya + dy * i, [l, r, t] = at(y)
+    const y = ya + dy * i
     ctx.globalAlpha = Math.min(1, (y - SIDE_Y + 1) / 5)   // nahoře se plynule slévá se vzdálenou silnicí
-    ctx.drawImage(img, 0, img.height * t, img.width, img.height * dy / H, l, y, r - l, dy + 0.5)
+    ctx.drawImage(img, 0, img.height * (y - SIDE_Y) / H, img.width, img.height * dy / H, l, y, SIDE_W, dy + 0.5)
   }
   ctx.globalAlpha = 1
-  const [l0, r0] = at(ya), [l1, r1] = at(yb)
   ctx.strokeStyle = '#262626'
   ctx.lineWidth = 1.6
   ctx.beginPath()
-  ctx.moveTo(l0, ya); ctx.lineTo(l1, yb)
-  ctx.moveTo(r0, ya); ctx.lineTo(r1, yb)
+  ctx.moveTo(l, ya); ctx.lineTo(l, yb)
+  ctx.moveTo(l + SIDE_W, ya); ctx.lineTo(l + SIDE_W, yb)
   ctx.stroke()
 }
 

@@ -48,8 +48,8 @@ STREET = {
     'dog2':       ((1398, 270, 1852, 538), 520, dict(erase=[(1480, 255, 1515, 287)])),
     'road':       ((430, 1112, 1900, 1320), 1400, dict(rect=0.75, white=[[(1014, 1223), (1109, 1221), (1109, 1237), (1014, 1237)]])),
     # odbočka: dva šedé pruhy, mezi nimi bílá dělicí čára, vlevo dole bílá čára „stop“ (zadané ručně, automatika
-    # by jeden ze šedých pruhů vybělila)
-    'road_side':  ((1590, 962, 1892, 1058), 300, dict(rect=0.75, auto_white=False,
+    # by jeden ze šedých pruhů vybělila); dole oříznutá, aby čára „stop“ byla užší
+    'road_side':  ((1590, 962, 1892, 1051), 300, dict(rect=0.75, auto_white=False,
                                                      white=[[(1727, 958), (1762, 956), (1762, 1046), (1727, 1038)],
                                                             [(1592, 1047), (1762, 1046), (1762, 1051), (1592, 1058)]])),
     'road_zebra': ((45, 1112, 430, 1320), 367, dict(rect=0.75, white=[[(264, 1112), (395, 1112), (395, 1125), (264, 1127)],
