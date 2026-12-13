@@ -107,10 +107,13 @@ def cut(img, coefs, box, opt):
         ink = (lum < opt['silhouette']) | (sat > 0.14)
         lab, n = ndi.label(ink, structure=np.ones((3, 3)))
         ink = np.isin(lab, 1 + np.nonzero(ndi.sum(ink, lab, range(1, n + 1)) > 300)[0])   # bez smítek
-        rows, cols = ink.any(1), ink.any(0)
-        left = np.where(rows, ink.argmax(1), ink.shape[1])
-        right = np.where(rows, ink.shape[1] - 1 - ink[:, ::-1].argmax(1), -1)
-        top = np.where(cols, ink.argmax(0), ink.shape[0])
+        # stěny hledat jen ve svislých tazích a střechu ve vodorovných: přetažené šikmé šrafy se nepočítají
+        vert = ndi.binary_opening(ink, structure=np.ones((int(8 * s), 1)))
+        horiz = ndi.binary_opening(ink, structure=np.ones((1, int(8 * s))))
+        rows, cols = vert.any(1), horiz.any(0)
+        left = np.where(rows, vert.argmax(1), ink.shape[1])
+        right = np.where(rows, ink.shape[1] - 1 - vert[:, ::-1].argmax(1), -1)
+        top = np.where(cols, horiz.argmax(0), ink.shape[0])
         tol = 4 * s
         left, right, top = (wall_edge(e, tol) for e in (left, right, top))
         fg = (xx >= left[:, None]) & (xx <= right[:, None]) & (yy >= top[None, :])
@@ -142,14 +145,17 @@ def cut(img, coefs, box, opt):
 
 
 def wall_edge(e, tol):
-    """Hrana zdi: kde je čára vidět, drží se jí (i nerovně); kde chybí nebo ji přebije šrafování, doplní přímku."""
+    """Hrana zdi: kde je čára vidět, drží se jí (i nerovně); kde chybí nebo ji přebije šrafování, doplní přímku.
+    Přímka se vybírá z náhodných dvojic bodů (RANSAC): vyhraje ta, na které leží nejvíc bodů. Čára zdi
+    jich má víc než okna (vidět tam, kde je zeď slabá) i přetažené šrafy, takže ji nestáhnou ani nevytáhnou."""
     i = np.arange(len(e), dtype=np.float64)
-    keep = np.ones(len(e), bool)
-    for _ in range(5):
-        k, q = np.polyfit(i[keep], e[keep], 1)
-        res = np.abs(e - (k * i + q))
-        keep = res < max(tol, np.median(res[keep]) * 2)
-    line = k * i + q
+    a, b = np.random.default_rng(0).integers(0, len(e), (2, 3000))
+    a, b = a[a != b], b[a != b]
+    k = (e[b] - e[a]) / (i[b] - i[a])
+    q = e[a] - k * i[a]
+    inl = np.abs(e[None, :] - (k[:, None] * i + q[:, None])) < tol
+    inl = inl[np.argmax(inl.sum(1))]
+    line = np.polyval(np.polyfit(i[inl], e[inl], 1), i)
     return np.where(np.abs(e - line) < tol, e, line)
 
 
