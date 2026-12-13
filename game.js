@@ -78,6 +78,7 @@ function start(di) {
   document.activeElement?.blur()
   level = buildLevel(di, SPR)
   s = newState(level, di)
+  farCity()
   fx = { flash: 0, banner: 2.5, pops: [], bite: -10, biteDog: -1 }
   s.timer += INTRO                      // kočky počkají, než jim dodávka ujede
   SFX.drive(0.6); meow(1)
@@ -249,6 +250,51 @@ function drawRoad(a, b) {
   }
 }
 
+// --- pozadí: tytéž domy v dálce (poloviční, posouvají se pomaleji, v oparu) a odbočky do dálky ---
+const FAR = 0.5, FAR_BASE = GROUND_Y - 50, SIDE_W = 140, SIDE_TOP = 0.75
+let far = [], sides = []
+function farCity() {
+  const solids = level.plats.filter(p => p.kind === 'solid')
+  let r = 7 + s.di
+  const rnd = () => (r = r * 16807 % 2147483647) / 2147483647
+  far = []
+  for (let x = -600, j = 0; x < solids.at(-1).x + 1500;) {
+    while (j < solids.length - 1 && solids[j].x < x) j++
+    const p = solids[Math.min(solids.length - 1, j + Math.floor(rnd() * 5))]   // dům z okolí: v centru bloky, na předměstí domky
+    const k = 0.9 + rnd() * 0.6, h = Math.min(600, p.h * k), w = Math.min(420, p.w * h / p.h)
+    far.push({ sprite: p.sprite, x, y: GROUND_Y - h, w, h, flip: rnd() < 0.5 })
+    x += w + 30 + rnd() * 150
+  }
+  sides = []                             // odbočka v každé třetí dost široké mezeře mezi domy
+  for (let i = 1, n = 0; i < solids.length; i++) {
+    const a = solids[i - 1].x + solids[i - 1].w, b = solids[i].x
+    if (b - a >= SIDE_W + 20 && n++ % 3 === 0) sides.push((a + b - SIDE_W) / 2)
+  }
+}
+
+function drawFar(camX) {
+  const ox = (1 - FAR) * viewW / 2 - FAR * camX, a = -ox / FAR, b = (viewW - ox) / FAR
+  ctx.setTransform(scale * FAR, 0, 0, scale * FAR, scale * ox, scale * (FAR_BASE - FAR * GROUND_Y))
+  for (const p of far) if (p.x + p.w > a && p.x < b) sprite(p.sprite, p.x, p.y, p.w, p.h, p.flip)
+  drawRoad(a, b)                         // vzdálená ulice
+}
+
+// Odbočka (synova kresba) dole navazuje na silnici, nahoru se zužuje a posouvá pomaleji (perspektiva).
+// Kreslí se po vodorovných proužcích; horní část (za domy) zvlášť od dolní (přes chodník).
+function drawSide(camX, x, lower) {
+  const vc = viewW / 2, cb = x - camX + SIDE_W / 2, ct = vc + (cb - vc) * SIDE_TOP
+  if (Math.min(cb, ct) > viewW + SIDE_W || Math.max(cb, ct) < -SIDE_W) return
+  const img = IMG.road_side, y0 = FAR_BASE + 13, N = 30, hh = (ROAD_Y - y0) / N   // nahoře končí u vzdáleného chodníku
+  for (let i = 0; i < N; i++) {
+    const t = i / N, y = y0 + hh * i          // t: 0 nahoře (v dálce), 1 dole
+    if ((y >= GROUND_Y) !== lower) continue
+    const w = SIDE_W * (SIDE_TOP + (1 - SIDE_TOP) * t), c = ct + (cb - ct) * t
+    ctx.globalAlpha = 0.55 + 0.45 * t
+    ctx.drawImage(img, 0, img.height * t, img.width, img.height / N, c - w / 2, y, w, hh + 0.6)
+  }
+  ctx.globalAlpha = 1
+}
+
 function drawLine(p) {
   ctx.strokeStyle = '#555'
   ctx.lineWidth = 3
@@ -273,13 +319,23 @@ function draw() {
   sky.addColorStop(1, '#e4f5ff')
   ctx.fillStyle = sky
   ctx.fillRect(0, 0, cv.width, cv.height)
+  drawFar(camX)
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalAlpha = 0.55                 // opar: vzdálené domy splývají s oblohou
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, cv.width, GROUND_Y * scale)
+  ctx.globalAlpha = 1
   ctx.setTransform(scale, 0, 0, scale, 0, 0)
   sprite('sun', viewW * 0.3 - 75, 95, 150, 150 * aspect('sun'))
+  for (const x of sides) drawSide(camX, x, false)
 
   ctx.setTransform(scale, 0, 0, scale, -camX * scale, 0)
   for (const p of level.plats) if (p.kind === 'solid' && vis(p.x, p.x + p.w)) sprite(p.sprite, p.x, p.y, p.w, p.h, p.flip)
   for (const p of level.plats) if (p.kind === 'line' && vis(p.x0, p.x2)) drawLine(p)
   drawRoad(camX - 10, x1 + 10)
+  ctx.setTransform(scale, 0, 0, scale, 0, 0)
+  for (const x of sides) drawSide(camX, x, true)
+  ctx.setTransform(scale, 0, 0, scale, -camX * scale, 0)
 
   const dw = 130
   level.dogs.forEach((g, i) => {
