@@ -406,9 +406,10 @@ def draw_button(color, seed, W=360, H=130, R=40, m=10):
     inside = Image.new('L', (W, H))
     ImageDraw.Draw(inside).polygon(outline, fill=255)
     img[..., 3] = np.asarray(inside, np.float32) / 255                # papír uvnitř obrysu
+    fill = zigzag(rng, m - 6, W - m + 6, m + 2, H - m, 10)            # i bez barvy, ať je obrys stejný (ukazatel cesty)
     if color:
         over = np.asarray(inside.filter(ImageFilter.MaxFilter(7)), np.float32) / 255
-        marker(img, [zigzag(rng, m - 6, W - m + 6, m + 2, H - m, 10)], 13, color, 0.8, clip=over)
+        marker(img, [fill], 13, color, 0.8, clip=over)
     pts = []                                                           # obrys perem, hustě a roztřeseně
     for (x0, y0), (x1, y1) in zip(outline, outline[1:] + outline[:2]):
         n = max(1, int(np.hypot(x1 - x0, y1 - y0) / 20))
@@ -430,6 +431,9 @@ def main(*photos):
     Image.fromarray((draw_sky()[..., :3] * 255).astype(np.uint8)).save(OUT / 'sky.jpg', quality=85)
     for i, (name, color) in enumerate(BUTTONS.items()):                 # tlačítka v menu (CSS border-image)
         Image.fromarray((draw_button(color, i) * 255).astype(np.uint8), 'RGBA').save(OUT / f'btn_{name}.png', optimize=True)
+    bar = dict(W=800, H=64, R=24, m=8)                               # ukazatel cesty: prázdný a vybarvený fixou
+    save(draw_button(None, 9, **bar), 'bar_empty', 800)
+    save(draw_button((1.0, 0.62, 0.25), 9, **bar), 'bar_full', 800)
     (OUT / 'sprites.json').write_text(json.dumps(SPRITES))
     big = draw_icon(1024)                                           # ikona aplikace: iPad (180), manifest (192, 512)
     for size, name in ((180, 'icon.png'), (192, 'icon-192.png'), (512, 'icon-512.png')):

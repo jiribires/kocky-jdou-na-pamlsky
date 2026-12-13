@@ -325,6 +325,29 @@ function drawSide(camX, x, near) {
   ctx.stroke()
 }
 
+// Ukazatel cesty (nakreslený, výplň fixou): jak daleko je vedoucí kočka od startu k dodávce; čárky = začátky částí.
+const BAR_M = 8 / 800                    // okraj obrysu v obrázcích bar_empty / bar_full
+function drawProgress() {
+  const x0 = level.plats[level.parts[0].plat].x, x1 = level.plats[level.van].x
+  const at = x => BAR_M + (1 - 2 * BAR_M) * Math.max(0, Math.min(1, (x - x0) / (x1 - x0)))
+  const w = Math.min(420, viewW * 0.36), h = w * aspect('bar_empty'), x = (viewW - w) / 2, y = 20 + safeTop
+  const k = at(s.L.x), full = IMG.bar_full
+  sprite('bar_empty', x, y, w, h)
+  ctx.drawImage(full, 0, 0, full.width * k, full.height, x, y, w * k, h)
+  ctx.strokeStyle = '#262626'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  for (const p of level.parts.slice(1)) {
+    const px = x + w * at(p.x)
+    ctx.moveTo(px, y + h * 0.3); ctx.lineTo(px, y + h * 0.7)
+  }
+  ctx.stroke()
+  const vw = h * 2.2
+  sprite('van', x + w + 6, y + h - vw * aspect('van'), vw, vw * aspect('van'))
+  const cw = h * 1.6
+  sprite('cat_grey', x + w * k - cw * 0.7, y + h / 2 - cw * aspect('cat_grey') * 0.6, cw, cw * aspect('cat_grey'))
+}
+
 function drawLine(p) {
   ctx.strokeStyle = '#555'
   ctx.lineWidth = 3
@@ -428,9 +451,10 @@ function draw() {
     ctx.drawImage(IMG.heart, 18 + i * (hw + 8), 14 + safeTop, hw, hh)
   }
   ctx.globalAlpha = 1
+  drawProgress()
   if (fx.banner > 0) {
     ctx.globalAlpha = Math.min(1, fx.banner)
-    text(`Část ${s.part + 1}: ${level.parts[s.part].name}`, viewW / 2, 80 + safeTop, 46, '#fff')
+    text(`Část ${s.part + 1}: ${level.parts[s.part].name}`, viewW / 2, 108 + safeTop, 46, '#fff')   // pod ukazatelem cesty
     ctx.globalAlpha = 1
   }
   if (fx.flash > 0) {
