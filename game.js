@@ -81,6 +81,7 @@ function start(di) {
   show(null)
 }
 const COLORS = ['#8be37a', '#ffd93b', '#ff9f43', '#ff5a5a']
+$('diffs').textContent = ''
 DIFFS.forEach((d, i) => {
   const b = document.createElement('button')
   b.textContent = d.name
