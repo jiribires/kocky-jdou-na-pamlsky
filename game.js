@@ -55,6 +55,7 @@ const SFX = {
   milk: () => { tone('sine', 880, 880, 0.12, 0.2); tone('sine', 1320, 1320, 0.25, 0.2, 0.1) },
   fall: () => meow(),
   bite: () => { tone('square', 200, 120, 0.1, 0.15, 0, 900); tone('square', 210, 120, 0.12, 0.15, 0.17, 900); meow(0.35) },
+  drive: (at = 0) => tone('sawtooth', 55, 170, 1.5, 0.12, at, 500),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.3, 0.18, i * 0.14)),
 }
 
@@ -78,6 +79,8 @@ function start(di) {
   level = buildLevel(di, SPR)
   s = newState(level, di)
   fx = { flash: 0, banner: 2.5, pops: [], bite: -10, biteDog: -1 }
+  s.timer += INTRO                      // kočky počkají, než jim dodávka ujede
+  SFX.drive(0.6); meow(1)
   show(null)
 }
 const COLORS = ['#8be37a', '#ffd93b', '#ff9f43', '#ff5a5a']
@@ -185,6 +188,7 @@ function drawCat(i, c, alpha) {
 }
 
 // --- závěr: kočky jedna po druhé skočí do dodávky, pak dodávka odjede ---
+const INTRO = 2.7
 const END_HOP = 0.35, END_DRIVE = 2.1, END_DONE = 4.2
 const endArrive = i => 0.5 + 0.35 * i                        // kdy je kočka i u dveří
 const arc = (a, b, k, lift) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k - Math.sin(Math.PI * k) * lift })
@@ -263,6 +267,10 @@ function draw() {
     sprite('dog', x - dw / 2, DOG_BASE - dh - hop, dw, dh, Math.cos(s.t * g.w + g.ph) < 0)
   })
   if (fx.end) drawEndCats(level.plats[level.van])
+  if (s.t < INTRO) {                    // úvod: dodávka s pamlsky ujíždí kočkám
+    const v = level.plats[level.van], k = Math.max(0, s.t - 0.6)
+    sprite('van', s.L.x + 140 + 220 * k * k, v.y, v.w, v.h)
+  }
   for (const p of level.plats) {
     if (p.kind !== 'car' && p.kind !== 'van') continue
     const [dx, dy] = p.kind === 'van' && fx.end ? vanShift() : [0, 0]
@@ -277,7 +285,7 @@ function draw() {
     sprite('bird_milk', b.x - bw / 2, b.y - bh * 0.72 + flap, bw, bh, true, b.mode === 2 ? 0.52 : 1)
   }
 
-  const cats = catPositions(s), blink = s.mode === 'ready' && Math.sin(s.t * 30) > 0
+  const cats = catPositions(s), blink = s.mode === 'ready' && s.t > INTRO && Math.sin(s.t * 30) > 0
   if (!fx.end) for (let i = 3; i >= 0; i--) drawCat(i, cats[i], blink ? 0.4 : 1)
   for (const p of fx.pops) {
     ctx.globalAlpha = Math.min(1, 1.2 - p.t)
