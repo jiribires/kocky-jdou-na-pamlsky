@@ -226,18 +226,17 @@ const tileW = n => ROAD_H * SPR[n].w / SPR[n].h
 const CYCLE = TILES.reduce((w, n) => w + tileW(n), 0)
 const PROPS = ['lamp', 'sign', 'lamp', 'bus_stop'], PROP_H = { lamp: 150, sign: 130, semafor: 110, bus_stop: 110 }
 
-function drawRoad(a, b) {
+function drawRoad(a, b, rh = ROAD_H) {   // rh: výška silnice (vzdálená ulice je v perspektivě zploštělá)
   for (let c = Math.floor(a / CYCLE); c * CYCLE < b; c++) {
     let x = c * CYCLE
     for (const n of TILES) {
       const w = tileW(n)
-      if (x + w > a && x < b) sprite(n, x, ROAD_Y, w + 1, ROAD_H)   // +1 px, ať mezi dílky není spára
+      if (x + w > a && x < b) sprite(n, x, ROAD_Y, w + 1, rh)   // +1 px, ať mezi dílky není spára
       x += w
     }
   }
-  // chodník (dokreslený v synově stylu): horní čára dílku leží na GROUND_Y, hrana obrubníku o 20 níž
-  const sh = 27, sw = sh / aspect('sidewalk')
-  for (let x = Math.floor(a / sw) * sw; x < b; x += sw) sprite('sidewalk', x, GROUND_Y - 1.25, sw + 1, sh)
+  drawSidewalk(a, b, GROUND_Y - 1.25, false)
+  if (rh !== ROAD_H) drawSidewalk(a, b, ROAD_Y + rh - 1.25, true)  // vzdálená ulice má chodník i na naší straně
   const prop = (n, x) => {
     const h = PROP_H[n], w = h / aspect(n)
     if (x + w > a && x < b) sprite(n, x, GROUND_Y + 16 - h, w, h)
@@ -250,8 +249,20 @@ function drawRoad(a, b) {
   }
 }
 
+// chodník (dokreslený v synově stylu): horní čára dílku leží na y + 1.25, hrana obrubníku o 20 níž;
+// up = obrácený (obrubník nahoře), pro chodník na protější straně silnice
+function drawSidewalk(a, b, y, up) {
+  const sh = 27, sw = sh / aspect('sidewalk')
+  ctx.save()
+  if (up) { ctx.translate(0, 2 * y + sh); ctx.scale(1, -1) }
+  for (let x = Math.floor(a / sw) * sw; x < b; x += sw) sprite('sidewalk', x, y, sw + 1, sh)
+  ctx.restore()
+}
+
 // --- pozadí: tytéž domy v dálce (poloviční, posouvají se pomaleji, v oparu) a odbočky do dálky ---
-const FAR = 0.5, FAR_BASE = GROUND_Y - 50, SIDE_W = 140, SIDE_TOP = 0.75
+const FAR = 0.5, FAR_BASE = GROUND_Y - 50, FAR_ROAD = 50.5   // FAR_ROAD: bližší chodník vzdálené ulice končí na GROUND_Y
+const SIDE_W = 150, SIDE_NARROW = 0.6, SIDE_SHIFT = 0.8
+const SIDE_Y = FAR_BASE + FAR * (ROAD_Y + FAR_ROAD - GROUND_Y)    // kde odbočka vjíždí do vzdálené silnice
 let far = [], sides = []
 function farCity() {
   const solids = level.plats.filter(p => p.kind === 'solid')
@@ -276,23 +287,34 @@ function drawFar(camX) {
   const ox = (1 - FAR) * viewW / 2 - FAR * camX, a = -ox / FAR, b = (viewW - ox) / FAR
   ctx.setTransform(scale * FAR, 0, 0, scale * FAR, scale * ox, scale * (FAR_BASE - FAR * GROUND_Y))
   for (const p of far) if (p.x + p.w > a && p.x < b) sprite(p.sprite, p.x, p.y, p.w, p.h, p.flip)
-  drawRoad(a, b)                         // vzdálená ulice
+  drawRoad(a, b, FAR_ROAD)               // vzdálená ulice
 }
 
-// Odbočka (synova kresba) dole navazuje na silnici, nahoru se zužuje a posouvá pomaleji (perspektiva).
-// Kreslí se po vodorovných proužcích; horní část (za domy) zvlášť od dolní (přes chodník).
-function drawSide(camX, x, lower) {
-  const vc = viewW / 2, cb = x - camX + SIDE_W / 2, ct = vc + (cb - vc) * SIDE_TOP
+// Odbočka (synova kresba) vede z hlavní silnice přes oba chodníky do vzdálené silnice; nahoru se zužuje
+// a posouvá pomaleji (perspektiva). Kreslí se po vodorovných proužcích: část za GROUND_Y patří k pozadí
+// (kreslí se před oparem), část přes hlavní chodník až po něm. Okraje jsou obrubníky – tam chodníky končí.
+function drawSide(camX, x, near) {
+  const vc = viewW / 2, cb = x - camX + SIDE_W / 2, ct = vc + (cb - vc) * SIDE_SHIFT
   if (Math.min(cb, ct) > viewW + SIDE_W || Math.max(cb, ct) < -SIDE_W) return
-  const img = IMG.road_side, y0 = FAR_BASE + 13, N = 30, hh = (ROAD_Y - y0) / N   // nahoře končí u vzdáleného chodníku
+  const H = ROAD_Y + 1 - SIDE_Y, ya = near ? GROUND_Y : SIDE_Y, yb = near ? ROAD_Y + 1 : GROUND_Y
+  const at = y => {                      // levý a pravý okraj ve výšce y; t: 0 u vzdálené silnice, 1 u hlavní
+    const t = (y - SIDE_Y) / H, w = SIDE_W * (SIDE_NARROW + (1 - SIDE_NARROW) * t), c = ct + (cb - ct) * t
+    return [c - w / 2, c + w / 2, t]
+  }
+  const img = IMG.road_side, N = Math.ceil((yb - ya) / 1.5), dy = (yb - ya) / N
   for (let i = 0; i < N; i++) {
-    const t = i / N, y = y0 + hh * i          // t: 0 nahoře (v dálce), 1 dole
-    if ((y >= GROUND_Y) !== lower) continue
-    const w = SIDE_W * (SIDE_TOP + (1 - SIDE_TOP) * t), c = ct + (cb - ct) * t
-    ctx.globalAlpha = 0.55 + 0.45 * t
-    ctx.drawImage(img, 0, img.height * t, img.width, img.height / N, c - w / 2, y, w, hh + 0.6)
+    const y = ya + dy * i, [l, r, t] = at(y)
+    ctx.globalAlpha = Math.min(1, (y - SIDE_Y + 1) / 5)   // nahoře se plynule slévá se vzdálenou silnicí
+    ctx.drawImage(img, 0, img.height * t, img.width, img.height * dy / H, l, y, r - l, dy + 0.5)
   }
   ctx.globalAlpha = 1
+  const [l0, r0] = at(ya), [l1, r1] = at(yb)
+  ctx.strokeStyle = '#262626'
+  ctx.lineWidth = 1.6
+  ctx.beginPath()
+  ctx.moveTo(l0, ya); ctx.lineTo(l1, yb)
+  ctx.moveTo(r0, ya); ctx.lineTo(r1, yb)
+  ctx.stroke()
 }
 
 function drawLine(p) {
@@ -320,6 +342,8 @@ function draw() {
   ctx.fillStyle = sky
   ctx.fillRect(0, 0, cv.width, cv.height)
   drawFar(camX)
+  ctx.setTransform(scale, 0, 0, scale, 0, 0)
+  for (const x of sides) drawSide(camX, x, false)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalAlpha = 0.55                 // opar: vzdálené domy splývají s oblohou
   ctx.fillStyle = sky
@@ -327,7 +351,6 @@ function draw() {
   ctx.globalAlpha = 1
   ctx.setTransform(scale, 0, 0, scale, 0, 0)
   sprite('sun', viewW * 0.3 - 75, 95, 150, 150 * aspect('sun'))
-  for (const x of sides) drawSide(camX, x, false)
 
   ctx.setTransform(scale, 0, 0, scale, -camX * scale, 0)
   for (const p of level.plats) if (p.kind === 'solid' && vis(p.x, p.x + p.w)) sprite(p.sprite, p.x, p.y, p.w, p.h, p.flip)
